@@ -1,0 +1,399 @@
+
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Forest Highway '95 - Control Update</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
+
+        body {
+            margin: 0; padding: 0;
+            background-color: #020617;
+            color: white;
+            font-family: 'Press Start 2P', cursive;
+            overflow: hidden;
+            display: flex; justify-content: center; align-items: center;
+            height: 100vh;
+        }
+
+        #game-container {
+            position: relative;
+            width: 400px; height: 600px;
+            border: 6px solid #475569;
+            image-rendering: pixelated;
+            background: #166534;
+            overflow: hidden;
+        }
+
+        canvas { display: block; width: 100%; height: 100%; }
+
+        #game-container::after {
+            content: " "; display: block;
+            position: absolute; inset: 0;
+            background: linear-gradient(rgba(255, 255, 255, 0.05) 50%, rgba(0, 0, 0, 0.05) 50%);
+            z-index: 5; background-size: 100% 4px;
+            pointer-events: none;
+        }
+
+        .screen {
+            position: absolute; inset: 0;
+            background: rgba(2, 6, 23, 0.95);
+            display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+            z-index: 20; text-align: center; padding: 20px;
+        }
+
+        h1 { font-size: 18px; color: #ef4444; margin-bottom: 40px; line-height: 1.8; text-shadow: 4px 4px 0px #450a0a; }
+
+        .btn {
+            background: #f8fafc; color: #0f172a; border: none;
+            padding: 15px 20px; font-size: 10px; font-family: inherit;
+            cursor: pointer; margin: 10px; width: 220px;
+            box-shadow: 0 6px 0 #94a3b8;
+        }
+
+        .btn:active { transform: translateY(3px); box-shadow: 0 3px 0 #94a3b8; }
+
+        #mobile-controls {
+            position: absolute; bottom: 30px; left: 0; right: 0;
+            display: flex; justify-content: center; gap: 15px;
+            padding: 0 20px; z-index: 10; pointer-events: none;
+        }
+
+        .ctrl-btn {
+            height: 75px; width: 75px;
+            background: rgba(255, 255, 255, 0.15);
+            border: 3px solid rgba(255, 255, 255, 0.4);
+            border-radius: 12px;
+            display: flex; justify-content: center; align-items: center;
+            font-size: 16px; color: white;
+            pointer-events: auto; user-select: none;
+            backdrop-filter: blur(4px);
+        }
+
+        .btn-red { background: rgba(239, 68, 68, 0.4); border-color: rgba(239, 68, 68, 0.6); font-size: 10px; }
+
+        .hidden { display: none !important; }
+
+        #ui {
+            position: absolute; top: 20px; left: 20px;
+            font-size: 8px; z-index: 10; line-height: 2.2;
+            text-shadow: 2px 2px 0px #000;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <div id="ui" class="hidden">
+            <div>MILES: <span id="miles">0.0</span></div>
+            <div style="color: #fbbf24">MPH: <span id="mph">60</span></div>
+            <div id="time-indicator" style="color: #60a5fa">TIME: DAY</div>
+        </div>
+
+        <div id="mobile-controls" class="hidden">
+            <div class="ctrl-btn btn-red" id="btn-brake">BRAKE</div>
+            <div class="ctrl-btn" id="btn-left">◀</div>
+            <div class="ctrl-btn" id="btn-right">▶</div>
+        </div>
+
+        <div id="device-screen" class="screen">
+            <h1>SELECT<br>HARDWARE</h1>
+            <button class="btn" onclick="selectDevice('pc')">PC (SPACE=BRAKE)</button>
+            <button class="btn" onclick="selectDevice('mobile')">MOBILE (TOUCH)</button>
+        </div>
+
+        <div id="menu-screen" class="screen hidden">
+            <h1 style="color: #4ade80;">FOREST<br>HIGHWAY<br>'95</h1>
+            <button class="btn" style="background: #ef4444; color: white; box-shadow: 0 6px 0 #991b1b;" onclick="startGame()">START DRIVE</button>
+            <p style="font-size: 8px; margin-top: 20px; color: #94a3b8;">PC: SPACE TO BRAKE<br>MOBILE: LEFT BUTTON</p>
+        </div>
+
+        <div id="game-over" class="screen hidden">
+            <h1 style="color: #ef4444;">FATAL<br>CRASH</h1>
+            <p id="final-stats" style="font-size: 9px; margin-bottom: 30px;">0.0 MILES</p>
+            <button class="btn" style="background: #ef4444; color: white; box-shadow: 0 6px 0 #991b1b;" onclick="startGame()">RESTART</button>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const V_WIDTH = 180;
+    const V_HEIGHT = 300;
+    canvas.width = V_WIDTH;
+    canvas.height = V_HEIGHT;
+
+    const LANES = [48, 82, 116];
+    let currentLane = 1;
+
+    let device = 'pc';
+    let miles = 0;
+    let gameActive = false;
+    let frameCount = 0;
+    let baseSpeed = 3.0; 
+    let currentSpeed = 3.0; 
+    let roadOffset = 0;
+    let treeOffset = 0;
+    
+    const CYCLE_DURATION = 90 * 60; 
+    let cycleFrame = 0;
+    let ambientLight = 1.0;
+
+    let player = { x: LANES[1], y: 240, w: 16, h: 26, visualX: LANES[1] };
+    let enemies = [];
+    let particles = [];
+    const keys = {};
+
+    function selectDevice(type) {
+        device = type;
+        document.getElementById('device-screen').classList.add('hidden');
+        document.getElementById('menu-screen').classList.remove('hidden');
+        if (device === 'mobile') document.getElementById('mobile-controls').classList.remove('hidden');
+    }
+
+    // Input Handling
+    window.addEventListener('keydown', e => {
+        if (!gameActive) return;
+        if (e.code === 'ArrowLeft' && !keys['ArrowLeft']) movePlayer(-1);
+        if (e.code === 'ArrowRight' && !keys['ArrowRight']) movePlayer(1);
+        if (e.code === 'Space') e.preventDefault();
+        keys[e.code] = true;
+    });
+    window.addEventListener('keyup', e => keys[e.code] = false);
+
+    function movePlayer(dir) {
+        const nextLane = currentLane + dir;
+        if (nextLane >= 0 && nextLane < LANES.length) {
+            currentLane = nextLane;
+            player.x = LANES[currentLane];
+        }
+    }
+
+    // Mobile Input
+    let mobileBraking = false;
+    const btnBrake = document.getElementById('btn-brake');
+    btnBrake.ontouchstart = (e) => { e.preventDefault(); mobileBraking = true; };
+    btnBrake.ontouchend = () => mobileBraking = false;
+    document.getElementById('btn-left').ontouchstart = (e) => { e.preventDefault(); movePlayer(-1); };
+    document.getElementById('btn-right').ontouchstart = (e) => { e.preventDefault(); movePlayer(1); };
+
+    function startGame() {
+        miles = 0; baseSpeed = 3.5; currentSpeed = 3.5; frameCount = 0; cycleFrame = 0;
+        enemies = []; particles = []; currentLane = 1;
+        player.x = LANES[1]; player.visualX = LANES[1];
+        gameActive = true;
+        document.getElementById('ui').classList.remove('hidden');
+        document.getElementById('menu-screen').classList.add('hidden');
+        document.getElementById('game-over').classList.add('hidden');
+    }
+
+    function createEnemy() {
+        const lane = Math.floor(Math.random() * 3);
+        const isTruck = Math.random() > 0.75;
+        enemies.push({
+            x: LANES[lane],
+            y: -100,
+            w: 16,
+            h: isTruck ? 52 : 26,
+            isTruck: isTruck,
+            color: isTruck ? '#cbd5e1' : ['#475569', '#7c2d12', '#064e3b', '#2563eb', '#9333ea'][Math.floor(Math.random()*5)],
+            speed: isTruck ? baseSpeed * 0.25 : baseSpeed * 0.45 + (Math.random() * 0.6)
+        });
+    }
+
+    function drawVehicle(v, isPlayer) {
+        const {x, y, w, h, isTruck, color} = v;
+        const xPos = isPlayer ? player.visualX : x;
+
+        // Night Headlight Beams
+        if (ambientLight < 0.75) {
+            const beamAlpha = (1 - ambientLight) * 0.45;
+            ctx.fillStyle = isPlayer ? `rgba(255, 255, 255, ${beamAlpha})` : `rgba(254, 240, 138, ${beamAlpha})`;
+            ctx.beginPath();
+            if (isPlayer) {
+                ctx.moveTo(xPos + 2, y);
+                ctx.lineTo(xPos - 20, y - 80);
+                ctx.lineTo(xPos + 36, y - 80);
+                ctx.lineTo(xPos + 14, y);
+            } else {
+                ctx.moveTo(xPos + 2, y + h);
+                ctx.lineTo(xPos - 20, y + h + 80);
+                ctx.lineTo(xPos + 36, y + h + 80);
+                ctx.lineTo(xPos + 14, y + h);
+            }
+            ctx.fill();
+        }
+
+        // Tires
+        ctx.fillStyle = '#000';
+        if (isTruck) {
+            for(let i=0; i<4; i++) ctx.fillRect(xPos-1, y+5+(i*12), 18, 6);
+        } else {
+            ctx.fillRect(xPos-1, y+4, 18, 6); ctx.fillRect(xPos-1, y+16, 18, 6);
+        }
+        
+        // Body
+        ctx.fillStyle = color;
+        ctx.fillRect(xPos, y, w, h);
+
+        if (isTruck) {
+            ctx.fillStyle = 'rgba(0,0,0,0.2)';
+            ctx.fillRect(xPos, y + 10, w, 2);
+            ctx.fillRect(xPos, y + 40, w, 4);
+            ctx.fillStyle = '#1e293b'; 
+            ctx.fillRect(xPos + 2, y + 44, 12, 6);
+        }
+        
+        ctx.fillStyle = `rgba(0,0,0,${0.4 + (1 - ambientLight) * 0.4})`; 
+        if (isTruck) {
+            ctx.fillRect(xPos+2, y+45, 12, 3);
+        } else {
+            ctx.fillRect(xPos+2, y+5, 12, 5); 
+            ctx.fillRect(xPos+2, y+18, 12, 3);
+        }
+
+        // Lights
+        if (ambientLight < 0.85 || isPlayer) {
+            ctx.fillStyle = isPlayer ? '#fff' : '#fef08a';
+            const headY = isPlayer ? y : y + h - 2;
+            ctx.fillRect(xPos+1, headY, 3, 2); ctx.fillRect(xPos+12, headY, 3, 2);
+            
+            const braking = isPlayer && (keys['Space'] || mobileBraking);
+            ctx.fillStyle = braking ? '#ff0000' : '#991b1b';
+            if (braking) {
+                ctx.shadowBlur = 10; ctx.shadowColor = '#ff0000';
+            }
+            const tailY = isPlayer ? y + h - 2 : y;
+            ctx.fillRect(xPos+1, tailY, 3, 2); ctx.fillRect(xPos+12, tailY, 3, 2);
+            ctx.shadowBlur = 0;
+        }
+    }
+
+    function update() {
+        if (!gameActive) {
+            particles.forEach((p, i) => {
+                p.x += p.vx; p.y += p.vy; p.life--;
+                if(p.life <= 0) particles.splice(i, 1);
+            });
+            return;
+        }
+
+        frameCount++;
+        cycleFrame = (cycleFrame + 1) % (CYCLE_DURATION * 2);
+        
+        if (cycleFrame < CYCLE_DURATION) {
+            ambientLight = 1.0 - (cycleFrame / CYCLE_DURATION);
+            document.getElementById('time-indicator').innerText = "TIME: DUSK";
+        } else {
+            ambientLight = (cycleFrame - CYCLE_DURATION) / CYCLE_DURATION;
+            document.getElementById('time-indicator').innerText = "TIME: DAWN";
+        }
+
+        if (ambientLight > 0.8) document.getElementById('time-indicator').innerText = "TIME: NOON";
+        if (ambientLight < 0.2) document.getElementById('time-indicator').innerText = "TIME: NIGHT";
+
+        // Braking Logic: Space Bar or Mobile Button
+        const braking = keys['Space'] || mobileBraking;
+        if (braking) {
+            currentSpeed = Math.max(1.2, currentSpeed - 0.12);
+        } else {
+            currentSpeed += (baseSpeed - currentSpeed) * 0.04;
+        }
+
+        miles += (currentSpeed / 1600);
+        baseSpeed = 3.5 + (miles * 1.5);
+        roadOffset = (roadOffset + currentSpeed) % 60;
+        treeOffset = (treeOffset + currentSpeed) % 100;
+
+        document.getElementById('miles').innerText = miles.toFixed(1);
+        document.getElementById('mph').innerText = Math.floor(currentSpeed * 20);
+
+        player.visualX += (player.x - player.visualX) * 0.3;
+
+        if (frameCount % Math.max(20, Math.floor(70 - baseSpeed * 4)) === 0) createEnemy();
+        
+        for (let i = enemies.length - 1; i >= 0; i--) {
+            let e = enemies[i];
+            e.y += currentSpeed - e.speed;
+            
+            if (player.visualX < e.x + e.w && player.visualX + player.w > e.x &&
+                player.y < e.y + e.h && player.y + player.h > e.y) {
+                endGame();
+            }
+            if (e.y > V_HEIGHT + 150) enemies.splice(i, 1);
+        }
+
+        particles.forEach((p, i) => {
+            p.x += p.vx; p.y += p.vy; p.life--;
+            if(p.life <= 0) particles.splice(i, 1);
+        });
+    }
+
+    function draw() {
+        const nightFactor = 1 - ambientLight;
+        
+        // Background
+        ctx.fillStyle = `rgb(${22 - (nightFactor*20)}, ${163 - (nightFactor*150)}, ${74 - (nightFactor*70)})`;
+        ctx.fillRect(0, 0, V_WIDTH, V_HEIGHT);
+        
+        // Road
+        ctx.fillStyle = `rgb(${71 - (nightFactor*60)}, ${85 - (nightFactor*70)}, ${105 - (nightFactor*90)})`;
+        ctx.fillRect(35, 0, 110, V_HEIGHT);
+        
+        ctx.fillStyle = '#94a3b8'; 
+        ctx.fillRect(35, 0, 3, V_HEIGHT); ctx.fillRect(142, 0, 3, V_HEIGHT);
+
+        ctx.fillStyle = ambientLight > 0.4 ? '#cbd5e1' : '#1e293b';
+        for(let i = -60; i < V_HEIGHT; i += 60) {
+            ctx.fillRect(66, i + roadOffset, 1, 30);
+            ctx.fillRect(113, i + roadOffset, 1, 30);
+        }
+
+        // Trees
+        for(let i = -100; i < V_HEIGHT; i += 100) {
+            ctx.fillStyle = ambientLight > 0.5 ? '#14532d' : '#022c22';
+            ctx.fillRect(10, i + treeOffset, 12, 20);
+            ctx.fillRect(158, i + treeOffset + 50, 12, 20);
+        }
+
+        enemies.forEach(e => drawVehicle(e, false));
+        if (gameActive) drawVehicle(player, true);
+
+        if (ambientLight > 0.8) {
+            ctx.fillStyle = `rgba(255, 255, 255, ${(ambientLight - 0.8) * 0.35})`;
+            ctx.fillRect(0,0, V_WIDTH, V_HEIGHT);
+        } else {
+            ctx.fillStyle = `rgba(0,0,12,${nightFactor * 0.85})`;
+            ctx.fillRect(0,0, V_WIDTH, V_HEIGHT);
+        }
+
+        particles.forEach(p => {
+            ctx.globalAlpha = p.life / 60;
+            ctx.fillStyle = p.color;
+            ctx.fillRect(p.x, p.y, p.size, p.size);
+        });
+        ctx.globalAlpha = 1.0;
+    }
+
+    function endGame() {
+        gameActive = false;
+        for(let i=0; i<45; i++) {
+            particles.push({
+                x: player.visualX + 8, y: player.y + 13,
+                vx: (Math.random() - 0.5) * 16, vy: (Math.random() - 0.5) * 16,
+                life: 65, color: i % 2 === 0 ? '#f97316' : '#991b1b', size: 4 + Math.random() * 6
+            });
+        }
+        document.getElementById('final-stats').innerText = miles.toFixed(1) + " MILES TRAVELLED";
+        setTimeout(() => document.getElementById('game-over').classList.remove('hidden'), 1500);
+    }
+
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+    loop();
+</script>
+</body>
+</html>
